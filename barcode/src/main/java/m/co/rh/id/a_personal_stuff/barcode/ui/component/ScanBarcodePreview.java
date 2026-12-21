@@ -12,16 +12,21 @@ import android.view.SurfaceView;
 
 import androidx.annotation.NonNull;
 
+import com.google.zxing.BarcodeFormat;
 import com.google.zxing.Binarizer;
 import com.google.zxing.BinaryBitmap;
+import com.google.zxing.DecodeHintType;
 import com.google.zxing.LuminanceSource;
+import com.google.zxing.MultiFormatReader;
 import com.google.zxing.PlanarYUVLuminanceSource;
 import com.google.zxing.Result;
 import com.google.zxing.common.HybridBinarizer;
-import com.google.zxing.oned.MultiFormatOneDReader;
 
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -36,14 +41,29 @@ import m.co.rh.id.alogger.ILogger;
 import m.co.rh.id.aprovider.Provider;
 
 /**
- * Why using Camera API? because Camera2 and CameraX can't do this easily.
- * Plus no need to use more library
+ * - Why using Camera API? because Camera2 and CameraX can't do this easily.
+ * - Plus no need to use more library
  */
 @SuppressWarnings("deprecation")
 public class ScanBarcodePreview extends SurfaceView implements SurfaceHolder.Callback, Camera.PreviewCallback, Camera.AutoFocusCallback {
     private static final String TAG = ScanBarcodePreview.class.getName();
     // Keep the decode-success feedback subtle, it is only a confirmation tick
     private static final long DECODE_VIBRATE_MILLIS = 50;
+    private static final List<BarcodeFormat> SUPPORTED_FORMATS = Arrays.asList(
+            BarcodeFormat.QR_CODE,
+            BarcodeFormat.UPC_A,
+            BarcodeFormat.UPC_E,
+            BarcodeFormat.EAN_8,
+            BarcodeFormat.EAN_13,
+            BarcodeFormat.CODE_39,
+            BarcodeFormat.CODE_93,
+            BarcodeFormat.CODE_128,
+            BarcodeFormat.CODABAR,
+            BarcodeFormat.ITF,
+            BarcodeFormat.RSS_14,
+            BarcodeFormat.RSS_EXPANDED
+    );
+
     private ReentrantLock mLock;
     private ExecutorService mExecutorService;
     private ScheduledExecutorService mScheduledExecutorService;
@@ -51,7 +71,7 @@ public class ScanBarcodePreview extends SurfaceView implements SurfaceHolder.Cal
     private SurfaceHolder mHolder;
     private Camera mCamera;
     private long mLastProcessedPreview;
-    private MultiFormatOneDReader mMultiFormatOneDReader;
+    private MultiFormatReader mMultiFormatReader;
     private PublishSubject<Result> mBarcodeResultSubject;
     // True while a frame is being decoded: bounds the executor load and
     // serializes access to the shared (non-thread-safe) ZXing reader
@@ -88,11 +108,19 @@ public class ScanBarcodePreview extends SurfaceView implements SurfaceHolder.Cal
         mHolder = getHolder();
         mHolder.addCallback(this);
         mLastProcessedPreview = System.currentTimeMillis();
-        mMultiFormatOneDReader = new MultiFormatOneDReader(null);
+        mMultiFormatReader = createBarcodeReader();
         mDecoding = new AtomicBoolean(false);
         mBarcodeResultSubject = PublishSubject.create();
     }
 
+    private MultiFormatReader createBarcodeReader() {
+        MultiFormatReader reader = new MultiFormatReader();
+        Map<DecodeHintType, Object> hints = new EnumMap<>(DecodeHintType.class);
+        hints.put(DecodeHintType.POSSIBLE_FORMATS, SUPPORTED_FORMATS);
+        hints.put(DecodeHintType.TRY_HARDER, Boolean.TRUE);
+        reader.setHints(hints);
+        return reader;
+    }
 
     @Override
     public void surfaceCreated(@NonNull SurfaceHolder surfaceHolder) {
@@ -188,13 +216,14 @@ public class ScanBarcodePreview extends SurfaceView implements SurfaceHolder.Cal
                     LuminanceSource luminanceSource = new PlanarYUVLuminanceSource(bytes, width, height, 0, 0, width, height, false);
                     Binarizer binarizer = new HybridBinarizer(luminanceSource);
                     BinaryBitmap binaryBitmap = new BinaryBitmap(binarizer);
-                    Result result = mMultiFormatOneDReader.decode(binaryBitmap);
+                    Result result = mMultiFormatReader.decodeWithState(binaryBitmap);
                     mLogger.v(TAG, "Type: " + result.getBarcodeFormat().name() + " text: " + result.getText());
                     vibrateOnDecodeSuccess();
                     mBarcodeResultSubject.onNext(result);
                 } catch (Exception e) {
                     mLogger.v(TAG, e.getMessage());
                 } finally {
+                    mMultiFormatReader.reset();
                     mDecoding.set(false);
                 }
             });
