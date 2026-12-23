@@ -146,7 +146,7 @@ class ScanBarcodePage extends StatefulView<Activity> implements RequireNavigator
 
     @Override
     public int getRequestedOrientation() {
-        return ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        return ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT;
     }
 
     @Override
